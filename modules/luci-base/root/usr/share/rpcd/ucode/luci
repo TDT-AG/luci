@@ -115,6 +115,17 @@ function check_policy(ctx, pwd) {
 }
 
 /*
+ * Set the password of a UNIX account with busybox passwd. Return true
+ * on success.
+ */
+function set_unix_password(account, pwd) {
+	const a = shellquote(account);
+	const p = shellquote(pwd);
+
+	return system(`(printf '%s\\n' ${p}; sleep 1; printf '%s\\n' ${p}) | /bin/busybox passwd ${a} >/dev/null 2>&1`) == 0;
+}
+
+/*
  * Return the MD5 crypt hash of the password created by uhttpd or null
  * on error.
  */
@@ -547,12 +558,17 @@ const methods = {
 		}
 	},
 
+	/*
+	 * Change the password of a login. The current password of the login
+	 * is required, so every login can change its own password, but not
+	 * the one of another login. A login using a UNIX account with "$p$"
+	 * changes the password of that account.
+	 */
 	setPassword: {
 		args: {
-			username: 'root',
+			username: 'username',
 			password: 'password',
-			oldpassword: '',
-			rpcd: false,
+			oldpassword: 'oldpassword'
 		},
 		call: function(request) {
 			const user = request.args.username;
@@ -560,7 +576,24 @@ const methods = {
 			const oldpwd = request.args.oldpassword;
 			const uci = cursor();
 
+			if (type(pwd) != 'string' || pwd == '' || match(pwd, /[\r\n]/))
+				return { result: false, error: 'invalid' };
+
 			uci.load('rpcd');
+
+			/*
+			 * Same error for an unknown login and a wrong password,
+			 * so the call can not be used to find login names.
+			 */
+			const sid = find_login(uci, user);
+
+			if (!sid)
+				return { result: false, error: 'login' };
+
+			const current = uci.get('rpcd', sid, 'password');
+
+			if (!check_login_password(current, oldpwd))
+				return { result: false, error: 'login' };
 
 			const policy = check_policy(uci, pwd);
 
@@ -569,33 +602,11 @@ const methods = {
 				return policy;
 			}
 
-			if (!request.args.rpcd) {
-				const u = shellquote(user);
-				const p = shellquote(pwd);
-
-				return {
-					result: system(`(echo ${p}; sleep 1; echo ${p}) | /bin/busybox passwd ${u} >/dev/null 2>&1`) == 0
-				};
-			}
+			if (type(current) == 'string' && substr(current, 0, 3) == '$p$')
+				return { result: set_unix_password(substr(current, 3), pwd) };
 
 			if (!access('/usr/sbin/uhttpd', 'x'))
-				return {
-					result: false,
-					msg: 'uhttpd not installed'
-				};
-
-			/*
-			 * Only an existing login can be changed and only with
-			 * its current password. Logins are created by
-			 * luci-app-acl.
-			 */
-			const sid = find_login(uci, user);
-
-			if (!sid)
-				return { result: false };
-
-			if (!check_login_password(uci.get('rpcd', sid, 'password'), oldpwd))
-				return { result: false };
+				return { result: false, error: 'uhttpd' };
 
 			const hash = make_login_hash(pwd);
 
