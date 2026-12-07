@@ -28,6 +28,7 @@
 			},
 			"ubus": {
 				"file": [ "remove" ],
+				"luci": [ "setPassword" ],
 				"uci": [ "add", "apply", "confirm", "delete", "order", "rename", "set" ]
 			}
 		}

@@ -25,9 +25,6 @@
 		"action": {
 			"type": "view",
 			"path": "system/password"
-		},
-		"depends": {
-			"acl": [ "luci-mod-system-config" ]
 		}
 	},
 

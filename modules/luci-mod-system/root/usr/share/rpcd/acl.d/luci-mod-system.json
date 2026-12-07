@@ -10,7 +10,7 @@
 		},
 		"write": {
 			"ubus": {
-				"luci": [ "setLocaltime", "setPassword" ],
+				"luci": [ "setLocaltime" ],
 				"rc": [ "init" ]
 			},
 			"uci": [ "luci", "system" ]
