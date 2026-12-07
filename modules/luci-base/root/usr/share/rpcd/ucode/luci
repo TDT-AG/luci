@@ -87,6 +87,34 @@ function check_login_password(hash, pwd) {
 }
 
 /*
+ * Check the password against the password policy in /etc/config/rpcd.
+ * Return null if it complies, else an object with the failed rule in
+ * "error".
+ */
+function check_policy(ctx, pwd) {
+	const policy = ctx.get_all('rpcd', 'policy');
+
+	if (policy?.['.type'] != 'policy' || policy.enabled != '1')
+		return null;
+
+	const min_length = +policy.pw_length;
+
+	if (min_length > 0 && length(pwd) < min_length)
+		return { error: 'length', length: min_length };
+
+	if (policy.digits == '1' && !match(pwd, /[0-9]/))
+		return { error: 'digits' };
+
+	if (policy.uc_lc == '1' && !(match(pwd, /[a-z]/) && match(pwd, /[A-Z]/)))
+		return { error: 'uc_lc' };
+
+	if (policy.special_characters == '1' && !match(pwd, /[^a-zA-Z0-9]/))
+		return { error: 'special_characters' };
+
+	return null;
+}
+
+/*
  * Return the MD5 crypt hash of the password created by uhttpd or null
  * on error.
  */
@@ -532,6 +560,15 @@ const methods = {
 			const oldpwd = request.args.oldpassword;
 			const uci = cursor();
 
+			uci.load('rpcd');
+
+			const policy = check_policy(uci, pwd);
+
+			if (policy) {
+				policy.result = false;
+				return policy;
+			}
+
 			if (!request.args.rpcd) {
 				const u = shellquote(user);
 				const p = shellquote(pwd);
@@ -552,8 +589,6 @@ const methods = {
 			 * its current password. Logins are created by
 			 * luci-app-acl.
 			 */
-			uci.load('rpcd');
-
 			const sid = find_login(uci, user);
 
 			if (!sid)
