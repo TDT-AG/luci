@@ -22,8 +22,7 @@ var formData = {
 var callSetPassword = rpc.declare({
 	object: 'luci',
 	method: 'setPassword',
-	params: [ 'username', 'password', 'oldpassword', 'rpcd' ],
-	expect: { result: 1 }
+	params: [ 'username', 'password', 'oldpassword', 'rpcd' ]
 });
 
 return view.extend({
@@ -175,8 +174,8 @@ return view.extend({
 				formData.data.pw1,
 				oldpw ? oldpw : '',
 				rpcd ? true : false,
-			).then(function(success) {
-				if (success)
+			).then(function(res) {
+				if (res && res.result)
 					ui.addNotification(null, E('p', _('The system password has been successfully changed.')), 'info');
 				else
 					ui.addNotification(null, E('p', _('Failed to change the system password.')), 'danger');
