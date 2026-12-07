@@ -3,20 +3,12 @@
 'require dom';
 'require fs';
 'require ui';
-'require rpc';
 'require uci';
 'require form';
 'require tools.widgets as widgets';
 'require tools.password as pwtool';
 
 const aclList = {};
-
-const callSetPassword = rpc.declare({
-	object: 'luci',
-	method: 'setPassword',
-	params: [ 'username', 'password', 'oldpassword', 'rpcd' ],
-	expect: { result: 1 }
-});
 
 function checkPassword(value) {
 	const pw_enabled = uci.get('rpcd', 'policy', 'enabled');
@@ -300,19 +292,26 @@ return view.extend({
 			default:
 				if (variant.formvalue(section_id) == 'crypted' && value.length && !has_uhttpd)
 					return _('Cannot encrypt plaintext password since uhttpd is not installed.');
+
+				return checkPassword(value);
 			}
 
-			return checkPassword(value);
+			return true;
 		};
 		o.write = function(section_id, value) {
 			const variant = this.map.lookupOption('_variant', section_id)[0];
-			const user = this.map.lookupOption('username', section_id)[0].formvalue(section_id);
 
 			if (variant.formvalue(section_id) == 'crypted' && value.substring(0, 3) != '$1$')
-				return callSetPassword(user, value, '', true).then(function(success) {
-					if (!success)
-						throw new Error('Failed to create password');
+				return fs.exec('/usr/sbin/uhttpd', [ '-m', value ]).then(function(res) {
+					if (res.code == 0 && res.stdout)
+						uci.set('rpcd', section_id, 'password', res.stdout.trim());
+					else
+						throw new Error(res.stderr);
+				}).catch(function(err) {
+					throw new Error(_('Unable to encrypt plaintext password: %s').format(err.message));
 				});
+
+			uci.set('rpcd', section_id, 'password', value);
 		};
 		o.remove = function() {};
 
